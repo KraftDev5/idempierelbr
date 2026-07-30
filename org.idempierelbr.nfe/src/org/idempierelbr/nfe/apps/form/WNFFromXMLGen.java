@@ -59,6 +59,8 @@ import org.zkoss.zul.Space;
 import org.zkoss.zul.Vlayout;
 import org.zkoss.zul.West;
 
+import org.idempierelbr.nfe.util.NFeXMLImporter.XMLProductInfo;
+
 public class WNFFromXMLGen extends NFFromXMLGen implements IFormController, EventListener<Event>, ValueChangeListener
 {
 	private WNFFromXMLGenForm   genform =null;
@@ -398,7 +400,7 @@ public class WNFFromXMLGen extends NFFromXMLGen implements IFormController, Even
 		    		Label lXmlLineNo = new Label("Linha Núm.");
 		    		WEditor editorXmlLineNo = new WStringEditor("LBR", false, true, true, 0, 0, null, null);
 		    		((WStringEditor) editorXmlLineNo).getComponent().setHflex("1");
-		    		editorXmlLineNo.setValue(group.xmlLineNo);
+		    		editorXmlLineNo.setValue(group.getXmlLineNo());
 		    		row.appendChild(lXmlLineNo.rightAlign());
 		    		row.appendChild(editorXmlLineNo.getComponent());
 		    		
@@ -406,7 +408,7 @@ public class WNFFromXMLGen extends NFFromXMLGen implements IFormController, Even
 		    		Label lXmlValue = new Label("Código");
 		    		WEditor editorXmlValue = new WStringEditor("LBR", false, true, true, 0, 0, null, null);
 		    		((WStringEditor) editorXmlValue).getComponent().setHflex("1");
-		    		editorXmlValue.setValue(group.xmlValue);
+		    		editorXmlValue.setValue(group.getXmlValue());
 		    		row.appendChild(lXmlValue.rightAlign());
 		    		row.appendChild(editorXmlValue.getComponent());
 		    		
@@ -417,7 +419,7 @@ public class WNFFromXMLGen extends NFFromXMLGen implements IFormController, Even
 		    		Label lXmlName = new Label("Descrição");
 		    		WEditor editorXmlName = new WStringEditor("LBR", false, true, true, 0, 0, null, null);
 		    		((WStringEditor) editorXmlName).getComponent().setHflex("1");
-		    		editorXmlName.setValue(group.xmlName);
+		    		editorXmlName.setValue(group.getXmlName());
 		    		row.appendChild(lXmlName.rightAlign());
 		    		row.appendCellChild(editorXmlName.getComponent(), 3);
 		    		rows.appendChild(row);
@@ -427,7 +429,7 @@ public class WNFFromXMLGen extends NFFromXMLGen implements IFormController, Even
 		    		Label lXmlUOM = new Label("UDM");
 		    		WEditor editorXmlUOM = new WStringEditor("LBR", false, true, true, 0, 0, null, null);
 		    		((WStringEditor) editorXmlUOM).getComponent().setHflex("1");
-		    		editorXmlUOM.setValue(group.xmlUOM);
+		    		editorXmlUOM.setValue(group.getXmlUOM());
 		    		row.appendChild(lXmlUOM.rightAlign());
 		    		row.appendChild(editorXmlUOM.getComponent());
 		    		
@@ -435,7 +437,7 @@ public class WNFFromXMLGen extends NFFromXMLGen implements IFormController, Even
 		    		Label lXmlQty = new Label("Quantidade");
 		    		WEditor editorXmlQty = new WStringEditor("LBR", false, true, true, 0, 0, null, null);
 		    		((WStringEditor) editorXmlQty).getComponent().setHflex("1");
-		    		editorXmlQty.setValue(group.xmlQty);
+		    		editorXmlQty.setValue(group.getXmlQty());
 		    		row.appendChild(lXmlQty.rightAlign());
 		    		row.appendChild(editorXmlQty.getComponent());
 		    		
@@ -446,7 +448,7 @@ public class WNFFromXMLGen extends NFFromXMLGen implements IFormController, Even
 		    		Label lXmlUnitPrice = new Label("Valor Unitário");
 		    		WEditor editorXmlUnitPrice = new WStringEditor("LBR", false, true, true, 0, 0, null, null);
 		    		((WStringEditor) editorXmlUnitPrice).getComponent().setHflex("1");
-		    		editorXmlUnitPrice.setValue(group.xmlUnitPrice);
+		    		editorXmlUnitPrice.setValue(group.getXmlUnitPrice());
 		    		row.appendChild(lXmlUnitPrice.rightAlign());
 		    		row.appendChild(editorXmlUnitPrice.getComponent());
 		    		
@@ -454,7 +456,7 @@ public class WNFFromXMLGen extends NFFromXMLGen implements IFormController, Even
 		    		Label lXmlLineAmt = new Label("Valor Total");
 		    		WEditor editorXmlLineAmt = new WStringEditor("LBR", false, true, true, 0, 0, null, null);
 		    		((WStringEditor) editorXmlLineAmt).getComponent().setHflex("1");
-		    		editorXmlLineAmt.setValue(group.xmlLineAmt);
+		    		editorXmlLineAmt.setValue(group.getXmlLineAmt());
 		    		row.appendChild(lXmlLineAmt.rightAlign());
 		    		row.appendChild(editorXmlLineAmt.getComponent());
 		    		
@@ -462,7 +464,7 @@ public class WNFFromXMLGen extends NFFromXMLGen implements IFormController, Even
 		    		
 		    		// Product
 		    		boolean readonly = false;
-		    		if (group.C_Charge_ID != null)
+		    		if (group.getC_Charge_ID() != null)
 		    			readonly = true;
 		    		
 		    		row = new Row();
@@ -475,11 +477,11 @@ public class WNFFromXMLGen extends NFFromXMLGen implements IFormController, Even
 		    		
 		    		lInternalProduct.setStyle("color: red;");
 		    		
-		    		if (group.M_Product_ID == null) {
+		    		if (group.getM_Product_ID() == null) {
 		    			//lInternalProduct.setStyle("color: red;");
 		    		} else {
-		    			editorInternalProduct.setValue(group.M_Product_ID);
-		    			Env.setContext(Env.getCtx(),genform.getWindowNo(), "M_Product_ID", group.M_Product_ID);
+		    			editorInternalProduct.setValue(group.getM_Product_ID());
+		    			Env.setContext(Env.getCtx(),genform.getWindowNo(), "M_Product_ID", group.getM_Product_ID());
 		    		}
 		    		
 		    		if (readonly)
@@ -490,7 +492,7 @@ public class WNFFromXMLGen extends NFFromXMLGen implements IFormController, Even
 		    		
 		    		// Charge
 		    		readonly = false;
-		    		if (group.M_Product_ID != null)
+		    		if (group.getM_Product_ID() != null)
 		    			readonly = true;
 		    		
 		    		Label lInternalCharge = new Label(Msg.getElement(Env.getCtx(), "C_Charge_ID") + "*");
@@ -503,10 +505,10 @@ public class WNFFromXMLGen extends NFFromXMLGen implements IFormController, Even
 		    		
 		    		lInternalCharge.setStyle("color: red;");
 		    		
-		    		if (group.C_Charge_ID == null) {
+		    		if (group.getC_Charge_ID() == null) {
 		    			//lInternalCharge.setStyle("color: red;");
 		    		} else {
-		    			editorInternalCharge.setValue(group.C_Charge_ID);
+		    			editorInternalCharge.setValue(group.getC_Charge_ID());
 		    		}
 		    		
 		    		if (readonly)
@@ -529,10 +531,10 @@ public class WNFFromXMLGen extends NFFromXMLGen implements IFormController, Even
 		    		
 		    		lInternalUOM.setStyle("color: red;");
 		    		
-		    		if (group.C_UOM_ID == null) {
+		    		if (group.getC_UOM_ID() == null) {
 		    			//lInternalUOM.setStyle("color: red;");
 		    		} else {
-		    			editorInternalUOM.setValue(group.C_UOM_ID);
+		    			editorInternalUOM.setValue(group.getC_UOM_ID());
 		    		}
 		    		
 		    		row.appendChild(lInternalUOM.rightAlign());
@@ -548,10 +550,10 @@ public class WNFFromXMLGen extends NFFromXMLGen implements IFormController, Even
 		    		
 		    		lInternalQty.setStyle("color: red;");
 		    		
-		    		if (group.qty == null) {
+		    		if (group.getQty() == null) {
 		    			//lInternalQty.setStyle("color: red;");
 		    		} else {
-		    			editorInternalQty.setValue(group.qty);
+		    			editorInternalQty.setValue(group.getQty());
 		    		}
 		    		
 		    		row.appendChild(lInternalQty.rightAlign());
@@ -570,10 +572,10 @@ public class WNFFromXMLGen extends NFFromXMLGen implements IFormController, Even
 		    		
 		    		lInternalUnitPrice.setStyle("color: red;");
 		    		
-		    		if (group.unitPrice == null) {
+		    		if (group.getUnitPrice() == null) {
 		    			//lInternalUnitPrice.setStyle("color: red;");
 		    		} else {
-		    			editorInternalUnitPrice.setValue(group.unitPrice);
+		    			editorInternalUnitPrice.setValue(group.getUnitPrice());
 		    		}
 		    		
 		    		row.appendChild(lInternalUnitPrice.rightAlign());
@@ -902,15 +904,15 @@ public class WNFFromXMLGen extends NFFromXMLGen implements IFormController, Even
 		} else if (propertyName.equals("AD_Org_ID")) {
 			AD_Org_ID = (Integer)e.getNewValue();
 		} else if (propertyName.equals("M_Product_ID")) {
-			xmlProductMap.get(((WSearchEditor)e.getSource()).getComponent().getAttribute("id")).M_Product_ID = (Integer)e.getNewValue();
+			xmlProductMap.get(((WSearchEditor)e.getSource()).getComponent().getAttribute("id")).setM_Product_ID((Integer)e.getNewValue());
 		} else if (propertyName.equals("C_Charge_ID")) {
-			xmlProductMap.get(((WTableDirEditor)e.getSource()).getComponent().getAttribute("id")).C_Charge_ID = (Integer)e.getNewValue();
+			xmlProductMap.get(((WTableDirEditor)e.getSource()).getComponent().getAttribute("id")).setC_Charge_ID((Integer)e.getNewValue());
 		} else if (propertyName.equals("C_UOM_ID")) {
-			xmlProductMap.get(((WTableDirEditor)e.getSource()).getComponent().getAttribute("id")).C_UOM_ID = (Integer)e.getNewValue();
+			xmlProductMap.get(((WTableDirEditor)e.getSource()).getComponent().getAttribute("id")).setC_UOM_ID((Integer)e.getNewValue());
 		} else if (propertyName.equals("qty")) {
-			xmlProductMap.get(((WNumberEditor)e.getSource()).getComponent().getAttribute("id")).qty = (BigDecimal)e.getNewValue();
+			xmlProductMap.get(((WNumberEditor)e.getSource()).getComponent().getAttribute("id")).setQty((BigDecimal)e.getNewValue());
 		} else if (propertyName.equals("unitPrice")) {
-			xmlProductMap.get(((WNumberEditor)e.getSource()).getComponent().getAttribute("id")).unitPrice = (BigDecimal)e.getNewValue();
+			xmlProductMap.get(((WNumberEditor)e.getSource()).getComponent().getAttribute("id")).setUnitPrice((BigDecimal)e.getNewValue());
 		}
 	}
 
