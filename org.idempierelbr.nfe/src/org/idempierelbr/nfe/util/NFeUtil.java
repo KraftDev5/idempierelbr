@@ -948,6 +948,92 @@ public class NFeUtil {
 		return result;
 	}
 	
+	/**
+	 * Force-fetches the full {@code procNFe} XML for a specific chNFe via the
+	 * SEFAZ DistDFe {@code consChNFe} consult. Used by the staged-NFe importer
+	 * to promote a {@code resNFe} summary row into a full document without
+	 * waiting for SEFAZ to push it on a subsequent {@code distNSU} cycle.
+	 * <p>
+	 * Delegates to {@link #requestWS} with only the {@code NFeID} arg populated
+	 * and then hands the raw response to {@link #decodeFirstDocZip}. Returns
+	 * {@code null} whenever the response contains no {@code <docZip>} — this
+	 * covers "no document" ({@code cStat=137}), throttling, and any other
+	 * non-success response; the caller (typically the importer) treats null
+	 * uniformly as "leave staged, retry later".
+	 *
+	 * @param ctx        session context; used to resolve org data via {@link #requestWS}
+	 * @param AD_Org_ID  the requesting organisation
+	 * @param tpAmb      SEFAZ environment: {@code "1"} = produção, {@code "2"} = homologação
+	 * @param chNFe      44-digit NFe access key to consult; must be non-blank
+	 * @param trxName    caller-managed transaction; MUST NOT be null in an SvrProcess context
+	 * @return the decoded inner NFe XML string, or {@code null} if the response
+	 *         contains no {@code <docZip>} element
+	 * @throws IllegalArgumentException if {@code chNFe} is null, blank, or not 44 digits
+	 * @throws Exception if the SEFAZ call fails, the response is not well-formed XML,
+	 *                   or the docZip payload cannot be decoded
+	 */
+	public static String consChNFe(Properties ctx, int AD_Org_ID, String tpAmb,
+			String chNFe, String trxName) throws Exception {
+
+		// Pattern \d matches ASCII [0-9] only when UNICODE_CHARACTER_CLASS is not set,
+		// which is what we want: SEFAZ chNFe is strictly ASCII digits, not Arabic-Indic etc.
+		if (chNFe == null || !chNFe.matches("\\d{44}"))
+			throw new IllegalArgumentException("chNFe must be exactly 44 digits");
+
+		String rawResponse = requestWS(ctx, AD_Org_ID, tpAmb, null, null, chNFe, trxName);
+		return decodeFirstDocZip(rawResponse);
+	}
+
+	/**
+	 * Maximum inflated size for a single {@code <docZip>} payload, in bytes.
+	 * A real {@code procNFe} is comfortably under 512 KB; 2 MB gives generous
+	 * headroom while stopping a gzip decompression bomb from exhausting heap
+	 * even if a compromised endpoint bypassed the outer 10 MB response cap.
+	 */
+	private static final int MAX_INFLATED_DOCZIP_BYTES = 2 * 1024 * 1024;
+
+	/**
+	 * Extracts and decodes the first {@code <docZip>} element from a SEFAZ
+	 * DistDFe response ({@code retDistDFeInt}). SEFAZ compresses each
+	 * distributed document with gzip and base64-encodes the result as the
+	 * text content of a {@code <docZip>} element.
+	 * <p>
+	 * Public so callers can decode a stored DistDFe response independent
+	 * of the transport layer — {@link #consChNFe} uses it inline, and the
+	 * staged-NFe importer (upcoming) uses it against XML already stored in
+	 * {@code LBR_NFeXML} attachments. Also lets {@code NFeUtilTest} cover
+	 * the decode path with a hand-crafted response string, without needing
+	 * a live SEFAZ endpoint or a mocked {@link SefazHttpClient}.
+	 *
+	 * @param rawResponse the full {@code retDistDFeInt} XML as returned by
+	 *                    {@link #requestWS}
+	 * @return the decoded inner XML string, or {@code null} if
+	 *         {@code rawResponse} is null/blank or the response contains no
+	 *         {@code <docZip>} element
+	 * @throws AdempiereException if the inflated payload exceeds
+	 *                            {@link #MAX_INFLATED_DOCZIP_BYTES}
+	 * @throws Exception if the response is not well-formed XML, or if the
+	 *                   base64/gzip payload cannot be decoded
+	 */
+	public static String decodeFirstDocZip(String rawResponse) throws Exception {
+		if (rawResponse == null || rawResponse.isBlank()) return null;
+
+		Document doc = SefazSoapUtils.newHardenedDocumentBuilder()
+				.parse(new InputSource(new StringReader(rawResponse)));
+
+		NodeList docZips = doc.getElementsByTagName("docZip");
+		if (docZips.getLength() == 0) return null;
+
+		byte[] decoded = java.util.Base64.getDecoder().decode(docZips.item(0).getTextContent());
+		try (GZIPInputStream gz = new GZIPInputStream(new ByteArrayInputStream(decoded))) {
+			byte[] inflated = gz.readNBytes(MAX_INFLATED_DOCZIP_BYTES + 1);
+			if (inflated.length > MAX_INFLATED_DOCZIP_BYTES)
+				throw new AdempiereException("docZip inflated payload exceeds "
+						+ MAX_INFLATED_DOCZIP_BYTES + " bytes (gzip decompression bomb?)");
+			return new String(inflated, java.nio.charset.StandardCharsets.UTF_8);
+		}
+	}
+
 	public static String requestWSAndProcess(Properties ctx, int AD_Org_ID, String tpAmb,
 			String lastNSU, String NSU, String NFeID, String trxName) throws Exception {
 		String result = NFeUtil.requestWS(ctx, AD_Org_ID, tpAmb, lastNSU, NSU, NFeID, trxName);
