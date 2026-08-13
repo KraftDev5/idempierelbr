@@ -36,8 +36,10 @@ import org.compiere.util.Env;
 import org.idempierelbr.base.model.MLBRCFOP;
 import org.idempierelbr.base.model.MLBRDocLineCOFINS;
 import org.idempierelbr.base.model.MLBRDocLineDetailsNfe;
+import org.idempierelbr.base.model.MLBRDocLineIBSCBS;
 import org.idempierelbr.base.model.MLBRDocLineICMS;
 import org.idempierelbr.base.model.MLBRDocLineIPI;
+import org.idempierelbr.base.model.MLBRDocLineIS;
 import org.idempierelbr.base.model.MLBRDocLineISSQN;
 import org.idempierelbr.base.model.MLBRDocLineImportTax;
 import org.idempierelbr.base.model.MLBRDocLinePIS;
@@ -1154,10 +1156,221 @@ public final class NFeXMLImporter {
 				return issqn;
 			}
 		}
-		
+
 		return null;
 	}
-	
+
+	/**
+	 * Resolve an LBR reference-table row id by its Value column.
+	 * @return the row id, or 0 if value is null/blank/not-found. Warns on not-found.
+	 */
+	private static int lookupIdByValue(Properties ctx, String tableName, String value, String trxName) {
+		if (value == null || value.trim().isEmpty())
+			return 0;
+		int id = new Query(ctx, tableName, "Value=?", trxName).setParameters(value).firstId();
+		if (id <= 0)
+			log.warning(tableName + ": no row for Value='" + value + "' — leaving FK at 0");
+		return id;
+	}
+
+	/**
+	 * Parse the &lt;IS&gt; block under the given line element into a MLBRDocLineIS record.
+	 * Reuses existing record if MLBRDocLineIS.getOfDetails(details) non-empty.
+	 * @return the saved record, or null if &lt;IS&gt; absent from lineElement.
+	 */
+	public static MLBRDocLineIS createIS(Properties ctx, MLBRDocLineDetailsNfe details, Element element, String trxName) {
+		NodeList nList = element.getElementsByTagName("IS");
+		for (int temp = 0; temp < nList.getLength(); temp++) {
+			MLBRDocLineIS is;
+			MLBRDocLineIS[] isEntries = MLBRDocLineIS.getOfDetails(details);
+
+			if (isEntries != null && isEntries.length > 0)
+				is = isEntries[0];
+			else
+				is = new MLBRDocLineIS(ctx, 0, trxName);
+
+			is.setAD_Org_ID(details.getAD_Org_ID());
+			is.setLBR_DocLine_Details_ID(details.get_ID());
+
+			Node nNode = nList.item(temp);
+			if (nNode.getNodeType() != Node.ELEMENT_NODE)
+				continue;
+			Element eElement = (Element) nNode;
+
+			if (eElement.getElementsByTagName("CSTIS").item(0) != null)
+				is.setLBR_CST_IS_ID(lookupIdByValue(ctx, "LBR_CST_IS",
+						eElement.getElementsByTagName("CSTIS").item(0).getTextContent(), trxName));
+
+			if (eElement.getElementsByTagName("cClassTribIS").item(0) != null)
+				is.setLBR_ClassTrib_IS_ID(lookupIdByValue(ctx, "LBR_ClassTrib_IS",
+						eElement.getElementsByTagName("cClassTribIS").item(0).getTextContent(), trxName));
+
+			if (eElement.getElementsByTagName("vBCIS").item(0) != null)
+				is.setLBR_TaxBaseAmt(new BigDecimal(eElement.getElementsByTagName("vBCIS").item(0).getTextContent()));
+
+			if (eElement.getElementsByTagName("pIS").item(0) != null)
+				is.setLBR_TaxRate(new BigDecimal(eElement.getElementsByTagName("pIS").item(0).getTextContent()));
+
+			if (eElement.getElementsByTagName("adRemIS").item(0) != null)
+				is.setLBR_TaxRateEspec(new BigDecimal(eElement.getElementsByTagName("adRemIS").item(0).getTextContent()));
+
+			if (eElement.getElementsByTagName("qTrib").item(0) != null)
+				is.setLBR_QtyTax(new BigDecimal(eElement.getElementsByTagName("qTrib").item(0).getTextContent()));
+
+			if (eElement.getElementsByTagName("vIS").item(0) != null)
+				is.setLBR_TaxAmt(new BigDecimal(eElement.getElementsByTagName("vIS").item(0).getTextContent()));
+
+			is.saveEx();
+			return is;
+		}
+		return null;
+	}
+
+	/**
+	 * Parse the &lt;IBSCBS&gt; block (SEFAZ RT NT 2025.002) into a MLBRDocLineIBSCBS record.
+	 * <p>
+	 * Always sets CST + cClassTrib when the block is present. If the main-choice
+	 * {@code <gIBSCBS>} branch is present, parses the full IBS-UF / IBS-Mun / CBS
+	 * payload including optional gDif / gDevTrib / gRed sub-groups. If an alt-choice
+	 * branch (gIBSCBSMono / gTransfCred / gAjusteCompet, CSTs 620/800/811) is present
+	 * instead, logs INFO and saves a CST-only record — payload not modeled today.
+	 *
+	 * @return the saved record, or {@code null} if &lt;IBSCBS&gt; absent from lineElement.
+	 */
+	public static MLBRDocLineIBSCBS createIBSCBS(Properties ctx, MLBRDocLineDetailsNfe details, Element element, String trxName) {
+		NodeList nList = element.getElementsByTagName("IBSCBS");
+		for (int temp = 0; temp < nList.getLength(); temp++) {
+			MLBRDocLineIBSCBS ibsCbs;
+			MLBRDocLineIBSCBS[] existing = MLBRDocLineIBSCBS.getOfDetails(details);
+
+			if (existing != null && existing.length > 0)
+				ibsCbs = existing[0];
+			else
+				ibsCbs = new MLBRDocLineIBSCBS(ctx, 0, trxName);
+
+			ibsCbs.setAD_Org_ID(details.getAD_Org_ID());
+			ibsCbs.setLBR_DocLine_Details_ID(details.get_ID());
+
+			Node nNode = nList.item(temp);
+			if (nNode.getNodeType() != Node.ELEMENT_NODE)
+				continue;
+			Element ibsCbsEl = (Element) nNode;
+
+			// Always set — present regardless of alt-choice branch
+			Element cstEl = first(ibsCbsEl, "CST");
+			if (cstEl != null)
+				ibsCbs.setLBR_CST_IBSCBS_ID(lookupIdByValue(ctx, "LBR_CST_IBSCBS", cstEl.getTextContent(), trxName));
+			Element classEl = first(ibsCbsEl, "cClassTrib");
+			if (classEl != null)
+				ibsCbs.setLBR_ClassTrib_IBSCBS_ID(lookupIdByValue(ctx, "LBR_ClassTrib_IBSCBS", classEl.getTextContent(), trxName));
+
+			// Choice: gIBSCBS (main, CSTs 010–590) vs gIBSCBSMono/gTransfCred/gAjusteCompet (CSTs 620/800/811)
+			Element gIbsCbs = first(ibsCbsEl, "gIBSCBS");
+			if (gIbsCbs != null) {
+				Element vBCel = first(gIbsCbs, "vBC");
+				if (vBCel != null) ibsCbs.setLBR_TaxBaseAmt(new BigDecimal(vBCel.getTextContent()));
+
+				Element gIbsUF = first(gIbsCbs, "gIBSUF");
+				if (gIbsUF != null) {
+					Element pUF = first(gIbsUF, "pIBSUF");
+					if (pUF != null) ibsCbs.setLBR_IBS_UF_TaxRate(new BigDecimal(pUF.getTextContent()));
+					Element vUF = first(gIbsUF, "vIBSUF");
+					if (vUF != null) ibsCbs.setLBR_IBS_UF_TaxAmt(new BigDecimal(vUF.getTextContent()));
+					Element ufDif = first(gIbsUF, "gDif");
+					if (ufDif != null) {
+						Element pDif = first(ufDif, "pDif");
+						if (pDif != null) ibsCbs.setLBR_IBS_UF_TaxDeferralRate(new BigDecimal(pDif.getTextContent()));
+						Element vDif = first(ufDif, "vDif");
+						if (vDif != null) ibsCbs.setLBR_IBS_UF_TaxDeferralAmt(new BigDecimal(vDif.getTextContent()));
+					}
+					Element ufDevTrib = first(gIbsUF, "gDevTrib");
+					if (ufDevTrib != null) {
+						Element vDev = first(ufDevTrib, "vDevTrib");
+						if (vDev != null) ibsCbs.setLBR_IBS_UF_TaxDevAmt(new BigDecimal(vDev.getTextContent()));
+					}
+					Element ufRed = first(gIbsUF, "gRed");
+					if (ufRed != null) {
+						Element pRed = first(ufRed, "pRedAliq");
+						if (pRed != null) ibsCbs.setLBR_IBS_UF_TaxRedRate(new BigDecimal(pRed.getTextContent()));
+						Element pEfet = first(ufRed, "pAliqEfet");
+						if (pEfet != null) ibsCbs.setLBR_IBS_UF_TaxRedEfetRate(new BigDecimal(pEfet.getTextContent()));
+					}
+				}
+
+				Element gIbsMun = first(gIbsCbs, "gIBSMun");
+				if (gIbsMun != null) {
+					Element pMun = first(gIbsMun, "pIBSMun");
+					if (pMun != null) ibsCbs.setLBR_IBS_Mun_TaxRate(new BigDecimal(pMun.getTextContent()));
+					Element vMun = first(gIbsMun, "vIBSMun");
+					if (vMun != null) ibsCbs.setLBR_IBS_Mun_TaxAmt(new BigDecimal(vMun.getTextContent()));
+					Element munDif = first(gIbsMun, "gDif");
+					if (munDif != null) {
+						Element pDif = first(munDif, "pDif");
+						if (pDif != null) ibsCbs.setLBR_IBS_Mun_TaxDeferralRate(new BigDecimal(pDif.getTextContent()));
+						Element vDif = first(munDif, "vDif");
+						if (vDif != null) ibsCbs.setLBR_IBS_Mun_TaxDeferralAmt(new BigDecimal(vDif.getTextContent()));
+					}
+					Element munDevTrib = first(gIbsMun, "gDevTrib");
+					if (munDevTrib != null) {
+						Element vDev = first(munDevTrib, "vDevTrib");
+						if (vDev != null) ibsCbs.setLBR_IBS_Mun_TaxDevAmt(new BigDecimal(vDev.getTextContent()));
+					}
+					Element munRed = first(gIbsMun, "gRed");
+					if (munRed != null) {
+						Element pRed = first(munRed, "pRedAliq");
+						if (pRed != null) ibsCbs.setLBR_IBS_Mun_TaxRedRate(new BigDecimal(pRed.getTextContent()));
+						Element pEfet = first(munRed, "pAliqEfet");
+						if (pEfet != null) ibsCbs.setLBR_IBS_Mun_TaxRedEfetRate(new BigDecimal(pEfet.getTextContent()));
+					}
+				}
+
+				Element gCBS = first(gIbsCbs, "gCBS");
+				if (gCBS != null) {
+					Element pCBS = first(gCBS, "pCBS");
+					if (pCBS != null) ibsCbs.setLBR_CBS_TaxRate(new BigDecimal(pCBS.getTextContent()));
+					Element vCBS = first(gCBS, "vCBS");
+					if (vCBS != null) ibsCbs.setLBR_CBS_TaxAmt(new BigDecimal(vCBS.getTextContent()));
+					Element cbsDif = first(gCBS, "gDif");
+					if (cbsDif != null) {
+						Element pDif = first(cbsDif, "pDif");
+						if (pDif != null) ibsCbs.setLBR_CBS_TaxDeferralRate(new BigDecimal(pDif.getTextContent()));
+						Element vDif = first(cbsDif, "vDif");
+						if (vDif != null) ibsCbs.setLBR_CBS_TaxDeferralAmt(new BigDecimal(vDif.getTextContent()));
+					}
+					Element cbsDevTrib = first(gCBS, "gDevTrib");
+					if (cbsDevTrib != null) {
+						Element vDev = first(cbsDevTrib, "vDevTrib");
+						if (vDev != null) ibsCbs.setLBR_CBS_TaxDevAmt(new BigDecimal(vDev.getTextContent()));
+					}
+					Element cbsRed = first(gCBS, "gRed");
+					if (cbsRed != null) {
+						Element pRed = first(cbsRed, "pRedAliq");
+						if (pRed != null) ibsCbs.setLBR_CBS_TaxRedRate(new BigDecimal(pRed.getTextContent()));
+						Element pEfet = first(cbsRed, "pAliqEfet");
+						if (pEfet != null) ibsCbs.setLBR_CBS_TaxRedEfetRate(new BigDecimal(pEfet.getTextContent()));
+					}
+				}
+			} else {
+				for (String altBranch : new String[]{"gIBSCBSMono", "gTransfCred", "gAjusteCompet"}) {
+					if (first(ibsCbsEl, altBranch) != null) {
+						log.info("IBSCBS line uses <" + altBranch + "> — payload not modeled, CST-only record");
+						break;
+					}
+				}
+			}
+
+			ibsCbs.saveEx();
+			return ibsCbs;
+		}
+		return null;
+	}
+
+	/** First descendant element with the given tag under {@code parent}, or null if absent. */
+	private static Element first(Element parent, String tagName) {
+		NodeList list = parent.getElementsByTagName(tagName);
+		return list.getLength() > 0 ? (Element) list.item(0) : null;
+	}
+
 
 	public static int getTax(MLBRNotaFiscal nf, Integer M_Product_ID, Integer C_Charge_ID) {
 		int C_Tax_ID = 0;

@@ -1,0 +1,177 @@
+package org.idempierelbr.nfe.test.util;
+
+import java.math.BigDecimal;
+import java.sql.Timestamp;
+import java.util.Properties;
+
+import org.compiere.model.MBPartner;
+import org.compiere.model.MBPartnerLocation;
+import org.compiere.model.MCity;
+import org.compiere.model.MDocType;
+import org.compiere.model.MLocation;
+import org.compiere.model.MRegion;
+import org.compiere.model.MTax;
+import org.compiere.model.MUOM;
+import org.compiere.model.Query;
+import org.compiere.util.Env;
+import org.idempierelbr.base.model.MLBRDocLineDetailsNfe;
+import org.idempierelbr.base.model.MLBRNotaFiscal;
+import org.idempierelbr.base.model.MLBRNotaFiscalLine;
+import org.idempierelbr.base.model.X_LBR_CST_IBSCBS;
+import org.idempierelbr.base.model.X_LBR_CST_IS;
+import org.idempierelbr.base.model.X_LBR_ClassTrib_IBSCBS;
+import org.idempierelbr.base.model.X_LBR_ClassTrib_IS;
+
+/**
+ * Shared seed helpers for iDempiereLBR NFe integration tests.
+ * All rows land inside the caller's trxName and are rolled back after the test
+ * by AbstractTestCase.
+ */
+public final class NFeTestFixtures {
+
+	private NFeTestFixtures() {
+		// utility — no instances
+	}
+
+	/**
+	 * Build a MLBRNotaFiscal → MLBRNotaFiscalLine → MLBRDocLineDetailsNfe chain with
+	 * the NOT NULL columns required by X_LBR_NotaFiscal and its beforeSave. The NF
+	 * is marked as received (LBR_IsDocIssuedByOrg=false) so the org-region check
+	 * in {@link MLBRNotaFiscal#beforeSave} is skipped.
+	 *
+	 * @param ctx     iDempiere context (typically {@code Env.getCtx()}).
+	 * @param trxName transaction name (typically {@code AbstractTestCase.getTrxName()}).
+	 * @return saved MLBRDocLineDetailsNfe attached to the seeded chain.
+	 */
+	public static MLBRDocLineDetailsNfe seedMinimalDetails(Properties ctx, String trxName) {
+		int adOrgId = Env.getAD_Org_ID(ctx);
+		int adClientId = Env.getAD_Client_ID(ctx);
+
+		int bpId = new Query(ctx, MBPartner.Table_Name,
+			"AD_Client_ID=? AND IsActive='Y' AND IsSummary='N'", trxName)
+			.setParameters(adClientId).setOrderBy("C_BPartner_ID").firstId();
+		int bpLocId = new Query(ctx, MBPartnerLocation.Table_Name,
+			"C_BPartner_ID=? AND IsActive='Y'", trxName)
+			.setParameters(bpId).firstId();
+		MBPartnerLocation bpLoc = new MBPartnerLocation(ctx, bpLocId, trxName);
+		MLocation loc = new MLocation(ctx, bpLoc.getC_Location_ID(), trxName);
+		// Prefer the location's own City/Region FK; if unset (Garden World stores city as free text),
+		// fall back to any active City / Region so the seed satisfies the NF NOT NULL constraints.
+		int cityId = loc.getC_City_ID();
+		if (cityId <= 0)
+			cityId = new Query(ctx, MCity.Table_Name, "IsActive='Y'", trxName)
+				.setOrderBy("C_City_ID").firstId();
+		int regionId = loc.getC_Region_ID();
+		if (regionId <= 0)
+			regionId = new Query(ctx, MRegion.Table_Name, "IsActive='Y'", trxName)
+				.setOrderBy("C_Region_ID").firstId();
+
+		int docTypeId = new Query(ctx, MDocType.Table_Name,
+			"AD_Client_ID=? AND DocBaseType='ARI'", trxName)
+			.setParameters(adClientId).firstId();
+		int taxId = new Query(ctx, MTax.Table_Name,
+			"AD_Client_ID=? AND IsActive='Y'", trxName)
+			.setParameters(adClientId).setOrderBy("Rate ASC, C_Tax_ID ASC").firstId();
+		int uomId = MUOM.getDefault_UOM_ID(ctx);
+
+		Timestamp now = new Timestamp(System.currentTimeMillis());
+
+		MLBRNotaFiscal nf = new MLBRNotaFiscal(ctx, 0, trxName);
+		nf.setAD_Org_ID(adOrgId);
+		nf.setC_BPartner_ID(bpId);
+		nf.setC_BPartner_Location_ID(bpLocId);
+		nf.setC_City_ID(cityId);
+		nf.setC_Region_ID(regionId);
+		nf.setC_DocType_ID(docTypeId);
+		nf.setDateAcct(now);
+		nf.setDateDoc(now);
+		nf.setDocAction("CO");
+		nf.setDocStatus("DR");
+		nf.setDocumentNo("SEED-" + System.nanoTime());
+		nf.setIsTaxIncluded(true);
+		nf.setLBR_FinNFe("1");
+		nf.setLBR_IsDocIssuedByOrg(false);
+		nf.setLBR_NFE_DestinationType("1");
+		nf.setLBR_NFE_OperationType("1");
+		nf.setLBR_NFeIndFinal("0");
+		nf.setLBR_NFeIndPres("0");
+		nf.setLBR_NFeNatOp("Test");
+		nf.setLBR_NFeTpEmis("1");
+		nf.setPaymentRule("0"); // à vista — per SEFAZ indPag reference (LBR custom PaymentRule list, not standard iDempiere)
+		nf.setPosted(false);
+		nf.setProcessed(false);
+		nf.saveEx();
+
+		MLBRNotaFiscalLine nfLine = new MLBRNotaFiscalLine(ctx, 0, trxName);
+		nfLine.setAD_Org_ID(adOrgId);
+		nfLine.setLBR_NotaFiscal_ID(nf.get_ID());
+		nfLine.setC_Tax_ID(taxId);
+		nfLine.setC_UOM_ID(uomId);
+		nfLine.setLine(10);
+		nfLine.setLineNetAmt(BigDecimal.TEN);
+		nfLine.setPriceActual(BigDecimal.TEN);
+		nfLine.setProcessed(false);
+		nfLine.setQty(BigDecimal.ONE);
+		nfLine.saveEx();
+
+		MLBRDocLineDetailsNfe details = MLBRDocLineDetailsNfe.createFromPO(nfLine);
+		details.saveEx();
+
+		return details;
+	}
+
+	/** Test-only CST / cClassTrib Value used by the tax-block fixtures. */
+	public static final String TEST_CODE = "ZZZ";
+
+	/**
+	 * Seed one row in each of {@code LBR_CST_IBSCBS}, {@code LBR_ClassTrib_IBSCBS},
+	 * {@code LBR_CST_IS}, {@code LBR_ClassTrib_IS} with Value = {@link #TEST_CODE}
+	 * so that {@code NFeXMLImporter.lookupIdByValue} resolves to a real FK.
+	 * These columns are NOT NULL on the child records, so tests must seed them
+	 * before the parser saves. ClassTrib rows require a parent CST FK, so CST
+	 * is seeded first and its ID is threaded into the ClassTrib row.
+	 * <p>Idempotent: does nothing if the row already exists in the current trx.
+	 * Rolled back with the rest of the test transaction.
+	 */
+	public static void seedLBRTaxReferenceCodes(Properties ctx, String trxName) {
+		int cstIbscbsId = existingId(ctx, X_LBR_CST_IBSCBS.Table_Name, trxName);
+		if (cstIbscbsId <= 0) {
+			X_LBR_CST_IBSCBS row = new X_LBR_CST_IBSCBS(ctx, 0, trxName);
+			row.setAD_Org_ID(0);
+			row.setValue(TEST_CODE);
+			row.setName("Test " + X_LBR_CST_IBSCBS.Table_Name);
+			row.saveEx();
+			cstIbscbsId = row.get_ID();
+		}
+		if (existingId(ctx, X_LBR_ClassTrib_IBSCBS.Table_Name, trxName) <= 0) {
+			X_LBR_ClassTrib_IBSCBS row = new X_LBR_ClassTrib_IBSCBS(ctx, 0, trxName);
+			row.setAD_Org_ID(0);
+			row.setValue(TEST_CODE);
+			row.setName("Test " + X_LBR_ClassTrib_IBSCBS.Table_Name);
+			row.setLBR_CST_IBSCBS_ID(cstIbscbsId);
+			row.saveEx();
+		}
+
+		int cstIsId = existingId(ctx, X_LBR_CST_IS.Table_Name, trxName);
+		if (cstIsId <= 0) {
+			X_LBR_CST_IS row = new X_LBR_CST_IS(ctx, 0, trxName);
+			row.setAD_Org_ID(0);
+			row.setValue(TEST_CODE);
+			row.setName("Test " + X_LBR_CST_IS.Table_Name);
+			row.saveEx();
+			cstIsId = row.get_ID();
+		}
+		if (existingId(ctx, X_LBR_ClassTrib_IS.Table_Name, trxName) <= 0) {
+			X_LBR_ClassTrib_IS row = new X_LBR_ClassTrib_IS(ctx, 0, trxName);
+			row.setAD_Org_ID(0);
+			row.setValue(TEST_CODE);
+			row.setName("Test " + X_LBR_ClassTrib_IS.Table_Name);
+			row.setLBR_CST_IS_ID(cstIsId);
+			row.saveEx();
+		}
+	}
+
+	private static int existingId(Properties ctx, String tableName, String trxName) {
+		return new Query(ctx, tableName, "Value=?", trxName).setParameters(TEST_CODE).firstId();
+	}
+}
