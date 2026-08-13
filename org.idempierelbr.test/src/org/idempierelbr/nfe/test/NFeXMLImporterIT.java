@@ -8,6 +8,7 @@ import org.compiere.util.Env;
 import org.idempierelbr.base.model.MLBRDocLineDetailsNfe;
 import org.idempierelbr.base.model.MLBRDocLineIBSCBS;
 import org.idempierelbr.base.model.MLBRDocLineIS;
+import org.idempierelbr.base.model.MLBRDocLineISSQN;
 import org.idempierelbr.base.model.MLBRNotaFiscal;
 import org.idempierelbr.nfe.test.util.NFeTestFixtures;
 import org.idempierelbr.nfe.util.NFeXMLImporter;
@@ -243,6 +244,49 @@ class NFeXMLImporterIT extends AbstractLBRTestCase {
 		assertThat(result.getLBR_TaxBaseAmt()).isNull();
 		assertThat(result.getLBR_IBS_UF_TaxAmt()).isNull();
 		assertThat(result.getLBR_CBS_TaxAmt()).isNull();
+	}
+
+	// -------------------------------------------------------------------------
+	// dispatchIsOrIssqnAndIbscbs — materialize's per-line RT-tax wiring
+	// -------------------------------------------------------------------------
+
+	@Test
+	void dispatch_whenLineHasIS_createsISNotISSQN_andAttemptsIBSCBS() throws Exception {
+		MLBRDocLineDetailsNfe details = NFeTestFixtures.seedMinimalDetails(Env.getCtx(), getTrxName());
+		NFeTestFixtures.seedLBRTaxReferenceCodes(Env.getCtx(), getTrxName());
+		Element line = parseLineElement(
+			"<det><imposto>"
+			+ "  <IS>"
+			+ "    <CSTIS>ZZZ</CSTIS><cClassTribIS>ZZZ</cClassTribIS>"
+			+ "    <vBCIS>50.00</vBCIS><pIS>1.00</pIS><vIS>0.50</vIS>"
+			+ "  </IS>"
+			+ "  <IBSCBS><CST>ZZZ</CST><cClassTrib>ZZZ</cClassTrib></IBSCBS>"
+			+ "</imposto></det>");
+
+		NFeXMLImporter.dispatchIsOrIssqnAndIbscbs(Env.getCtx(), details, line, getTrxName());
+
+		assertThat(MLBRDocLineIS.getOfDetails(details)).hasSize(1);
+		assertThat(MLBRDocLineISSQN.getOfDetails(details)).isEmpty();
+		assertThat(MLBRDocLineIBSCBS.getOfDetails(details)).hasSize(1);
+	}
+
+	@Test
+	void dispatch_whenLineHasISSQNOnly_createsISSQNNotIS_andAttemptsIBSCBS() throws Exception {
+		MLBRDocLineDetailsNfe details = NFeTestFixtures.seedMinimalDetails(Env.getCtx(), getTrxName());
+		NFeTestFixtures.seedLBRTaxReferenceCodes(Env.getCtx(), getTrxName());
+		Element line = parseLineElement(
+			"<det><imposto>"
+			+ "  <ISSQN>"
+			+ "    <vBC>50.00</vBC><vAliq>2.00</vAliq><vISSQN>1.00</vISSQN>"
+			+ "  </ISSQN>"
+			+ "  <IBSCBS><CST>ZZZ</CST><cClassTrib>ZZZ</cClassTrib></IBSCBS>"
+			+ "</imposto></det>");
+
+		NFeXMLImporter.dispatchIsOrIssqnAndIbscbs(Env.getCtx(), details, line, getTrxName());
+
+		assertThat(MLBRDocLineISSQN.getOfDetails(details)).hasSize(1);
+		assertThat(MLBRDocLineIS.getOfDetails(details)).isEmpty();
+		assertThat(MLBRDocLineIBSCBS.getOfDetails(details)).hasSize(1);
 	}
 
 	/** Parse a &lt;det&gt; XML fragment and return its element for parser input.

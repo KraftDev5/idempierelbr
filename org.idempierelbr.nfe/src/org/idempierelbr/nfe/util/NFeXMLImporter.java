@@ -415,8 +415,8 @@ public final class NFeXMLImporter {
 				MLBRDocLineCOFINS docLineCOFINS = createCOFINS(ctx, details, group.eElement, trxName);
 				// II
 				createII(ctx, details, group.eElement, trxName);
-				// ISSQN
-				createISSQN(ctx, details, group.eElement, trxName);
+				// ISSQN or IS (mutually exclusive per SEFAZ RT design) + IBSCBS (orthogonal)
+				dispatchIsOrIssqnAndIbscbs(ctx, details, group.eElement, trxName);
 				
 				@SuppressWarnings("unchecked")
 				Map<Integer, MLBRTaxLine> ownTaxesMap = (Map<Integer, MLBRTaxLine>) ownInfo[0];
@@ -1369,6 +1369,24 @@ public final class NFeXMLImporter {
 	private static Element first(Element parent, String tagName) {
 		NodeList list = parent.getElementsByTagName(tagName);
 		return list.getLength() > 0 ? (Element) list.item(0) : null;
+	}
+
+	/**
+	 * Dispatch the SEFAZ RT NT 2025.002 tax blocks that were introduced alongside
+	 * (and partly replacing) the classic ISSQN block. IS and ISSQN are mutually
+	 * exclusive per line by SEFAZ design; IBSCBS is orthogonal and attempted whenever
+	 * the block is present.
+	 * <p>Public so tests can exercise the wiring without constructing a full
+	 * {@code materialize} call.
+	 */
+	public static void dispatchIsOrIssqnAndIbscbs(Properties ctx, MLBRDocLineDetailsNfe details, Element lineElement, String trxName) {
+		NodeList isNodes = lineElement.getElementsByTagName("IS");
+		if (isNodes.getLength() > 0) {
+			createIS(ctx, details, lineElement, trxName);
+		} else {
+			createISSQN(ctx, details, lineElement, trxName);
+		}
+		createIBSCBS(ctx, details, lineElement, trxName);
 	}
 
 
