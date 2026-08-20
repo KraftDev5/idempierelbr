@@ -4,6 +4,8 @@ import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.util.Properties;
 
+import org.compiere.model.MAttachment;
+import org.compiere.model.MAttachmentEntry;
 import org.compiere.model.MBPartner;
 import org.compiere.model.MBPartnerLocation;
 import org.compiere.model.MCity;
@@ -19,6 +21,7 @@ import org.compiere.model.MUOM;
 import org.compiere.model.Query;
 import org.compiere.util.Env;
 import org.idempierelbr.base.model.MLBRDocLineDetailsNfe;
+import org.idempierelbr.base.model.MLBRNFeXML;
 import org.idempierelbr.base.model.MLBRNotaFiscal;
 import org.idempierelbr.base.model.MLBRNotaFiscalLine;
 import org.idempierelbr.base.model.X_LBR_CST_IBSCBS;
@@ -227,5 +230,59 @@ public final class NFeTestFixtures {
 		ppo.setVendorProductNo(vendorNo);
 		ppo.setIsCurrentVendor(true);
 		ppo.saveEx();
+	}
+
+	/**
+	 * Seed a staged {@link MLBRNFeXML} row for the given org, schema, chNFe and NSU.
+	 * If {@code xmlContent} is non-null, attaches it as a single entry named
+	 * {@code chNFe + "-procNFe.xml"} via {@link MLBRNFeXML#attachXML}.
+	 * Rolled back with the test transaction.
+	 */
+	public static MLBRNFeXML seedStagedNFeXML(Properties ctx, String trxName,
+			int adOrgId, String schema, String chNFe, String nsu, String xmlContent) {
+		MLBRNFeXML row = new MLBRNFeXML(ctx, 0, trxName);
+		row.setAD_Org_ID(adOrgId);
+		row.setLBR_SchemaName(schema);
+		row.setLBR_NFeID(chNFe);
+		row.setLBR_NSU(nsu);
+		row.saveEx();
+		if (xmlContent != null) {
+			// MLBRNFeXML.attachXML hardcodes trxName=null via PO.createAttachment,
+			// which fails PO.checkRecordIDCrossTenant when the parent row is still
+			// pending in the test trx. Build the MAttachment with the same trxName
+			// so the FK check sees the uncommitted parent. try-with-resources
+			// guarantees close() runs; saveEx propagates AdempiereException so a
+			// fixture failure fails the test loudly rather than silently corrupting
+			// downstream assertions.
+			try (MAttachment attachment = new MAttachment(ctx,
+					MLBRNFeXML.Table_ID, row.get_ID(), row.get_UUID(), trxName)) {
+				attachment.addEntry(new MAttachmentEntry(
+						chNFe + "-procNFe.xml", xmlContent.getBytes()));
+				attachment.saveEx();
+			}
+		}
+		return row;
+	}
+
+	/**
+	 * Build a minimal well-formed procNFe XML that survives DOM parsing and
+	 * exposes {@code <emit>/<CNPJ>} + {@code <protNFe>/<infProt>/<chNFe>} —
+	 * everything the batch importer reads before delegating to
+	 * {@code NFeXMLImporter.materialize}. Deliberately does NOT include the
+	 * full set of tags {@code materialize} would need to create a new NF; the
+	 * batch tests exercise dispatch, BP resolution and idempotency paths that
+	 * short-circuit before the deep-materialize logic runs.
+	 */
+	public static String syntheticProcNFeXml(String chNFe, String cnpjEmit) {
+		return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+			+ "<nfeProc versao=\"4.00\" xmlns=\"http://www.portalfiscal.inf.br/nfe\">"
+			+ "  <NFe><infNFe versao=\"4.00\" Id=\"NFe" + chNFe + "\">"
+			+ "    <emit><CNPJ>" + cnpjEmit + "</CNPJ><xNome>Test Emitter</xNome></emit>"
+			+ "  </infNFe></NFe>"
+			+ "  <protNFe versao=\"4.00\"><infProt>"
+			+ "    <chNFe>" + chNFe + "</chNFe>"
+			+ "    <cStat>100</cStat><xMotivo>Autorizado</xMotivo>"
+			+ "  </infProt></protNFe>"
+			+ "</nfeProc>";
 	}
 }

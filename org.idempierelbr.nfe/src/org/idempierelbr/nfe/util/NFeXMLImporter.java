@@ -1436,6 +1436,30 @@ public final class NFeXMLImporter {
 	 *
 	 * @return the resolved {@link MProduct}, or {@code null} if both strategies miss.
 	 */
+	/**
+	 * Look up a {@link MBPartner} by its CPF (11 digits) or CNPJ (any other
+	 * length), scoped to the given tenant. Callers in headless contexts (e.g.
+	 * the {@code ImportStagedNFe} batch) pass an explicit {@code adClientId}
+	 * and {@code trxName}; UI callers can source them from {@link Env}.
+	 *
+	 * @param ctx        iDempiere context.
+	 * @param documentNo BP CPF (len 11) or CNPJ; {@code null} → returns {@code null}.
+	 * @param adClientId tenant filter (never cross-tenant read).
+	 * @param trxName    transaction name, may be {@code null} for autocommit lookups.
+	 * @return the resolved {@link MBPartner}, or {@code null} if no active row matches.
+	 */
+	public static MBPartner getPresumedBPartner(Properties ctx, String documentNo,
+			int adClientId, String trxName) {
+		if (documentNo == null)
+			return null;
+		String where = documentNo.length() == 11
+				? "IsActive=? AND LBR_CPF=? AND AD_Client_ID=?"
+				: "IsActive=? AND LBR_CNPJ=? AND AD_Client_ID=?";
+		return new Query(ctx, MBPartner.Table_Name, where, trxName)
+				.setParameters(true, documentNo, adClientId)
+				.first();
+	}
+
 	public static MProduct resolveProduct(Properties ctx, int C_BPartner_ID,
 			String cProd, String cEAN, String trxName) {
 		// 1. cProd via MProductPO for the resolved BP

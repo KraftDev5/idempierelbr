@@ -17,7 +17,6 @@ import org.compiere.model.MBPartner;
 import org.compiere.model.MOrg;
 import org.compiere.model.MProduct;
 import org.compiere.model.MProductPO;
-import org.compiere.model.MTable;
 import org.compiere.model.Query;
 import org.compiere.util.CLogger;
 import org.compiere.util.Env;
@@ -302,7 +301,9 @@ public class NFFromXMLGen
 					xmlBPartnerCNPJ = cnpj.item(0).getTextContent();
 				
 				// Check any BP with CPF/CNPJ
-				MBPartner bp = getPresumedBPartner(xmlBPartnerCPF != null ? xmlBPartnerCPF : xmlBPartnerCNPJ);
+				MBPartner bp = NFeXMLImporter.getPresumedBPartner(Env.getCtx(),
+						xmlBPartnerCPF != null ? xmlBPartnerCPF : xmlBPartnerCNPJ,
+						Env.getAD_Client_ID(Env.getCtx()), null);
 				
 				if (bp != null)
 					C_BPartner_ID = bp.get_ID();
@@ -442,27 +443,9 @@ public class NFFromXMLGen
 		return convertedAmt;
 	}
 	
-	private MBPartner getPresumedBPartner(String documentNo) {
-		if (documentNo == null)
-			return null;
-		
-		MTable table = MTable.get (Env.getCtx(), MBPartner.Table_Name);
-		
-		String where = "IsActive=?";
-		
-		if (documentNo.length() == 11)
-			where += " AND LBR_CPF=? AND AD_Client_ID=?";
-		else
-			where += " AND LBR_CNPJ=? AND AD_Client_ID=?";
-
-		Query query =  new Query(Env.getCtx(), table, where, null);
-		query.setParameters(new Object[]{true, documentNo, Env.getAD_Client_ID(Env.getCtx())});
-
-		return query.first();
-	}
-	
 	private MOrg getPresumedOrg(String documentNo) {
-		MBPartner bp = getPresumedBPartner(documentNo);
+		MBPartner bp = NFeXMLImporter.getPresumedBPartner(Env.getCtx(), documentNo,
+				Env.getAD_Client_ID(Env.getCtx()), null);
 		
 		if (bp == null)
 			return null;
