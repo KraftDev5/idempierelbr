@@ -15,6 +15,7 @@ import org.idempierelbr.nfe.util.SefazSoapUtils;
 import org.adempiere.webui.util.ReaderInputStream;
 import org.compiere.model.MBPartner;
 import org.compiere.model.MOrg;
+import org.compiere.model.MProduct;
 import org.compiere.model.MProductPO;
 import org.compiere.model.MTable;
 import org.compiere.model.Query;
@@ -342,7 +343,11 @@ public class NFFromXMLGen
 				
 				// Value
 				infoGroup.setXmlValue(eElement.getElementsByTagName("cProd").item(0).getTextContent());
-				
+
+				// cEAN (GTIN/barcode) — optional per SEFAZ; used as fallback in NFeXMLImporter.resolveProduct
+				if (eElement.getElementsByTagName("cEAN").item(0) != null)
+					infoGroup.setXmlcEAN(eElement.getElementsByTagName("cEAN").item(0).getTextContent());
+
 				// Qty
 				infoGroup.setXmlQty(eElement.getElementsByTagName("qCom").item(0).getTextContent());
 				infoGroup.setQty(toBigDecimal(infoGroup.getXmlQty()));
@@ -474,12 +479,19 @@ public class NFFromXMLGen
 		for (int i = 1; i <= xmlProductMap.size(); i++) {
 			String key = String.valueOf(i);
 			XMLProductInfo group = xmlProductMap.get(key);
-			MProductPO pPO = NFeXMLImporter.getMProductPO(C_BPartner_ID, group.getXmlValue(), null);
-			
-			if (pPO != null) {
-				group.setpPO(pPO);
-				group.setM_Product_ID(pPO.getM_Product_ID());
-				group.setC_UOM_ID(pPO.getC_UOM_ID());
+			MProduct p = NFeXMLImporter.resolveProduct(Env.getCtx(), C_BPartner_ID,
+					group.getXmlValue(), group.getXmlcEAN(), null);
+
+			if (p != null) {
+				group.setM_Product_ID(p.get_ID());
+				group.setC_UOM_ID(p.getC_UOM_ID());
+				// Cache the BP↔product link if one exists so materialize can skip a
+				// re-lookup at L327. Null when the resolve came via the cEAN fallback
+				// (no MProductPO exists yet for this BP) — materialize's L329 branch
+				// handles that by constructing one when createProductPO is enabled.
+				MProductPO pPO = NFeXMLImporter.getMProductPO(C_BPartner_ID, p.get_ID(), null);
+				if (pPO != null)
+					group.setpPO(pPO);
 			}
 		}
 	}

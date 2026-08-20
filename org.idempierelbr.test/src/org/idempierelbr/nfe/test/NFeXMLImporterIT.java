@@ -4,6 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.StringReader;
 
+import org.compiere.model.MBPartner;
+import org.compiere.model.MProduct;
+import org.compiere.model.Query;
 import org.compiere.util.Env;
 import org.idempierelbr.base.model.MLBRDocLineDetailsNfe;
 import org.idempierelbr.base.model.MLBRDocLineIBSCBS;
@@ -287,6 +290,91 @@ class NFeXMLImporterIT extends AbstractLBRTestCase {
 		assertThat(MLBRDocLineISSQN.getOfDetails(details)).hasSize(1);
 		assertThat(MLBRDocLineIS.getOfDetails(details)).isEmpty();
 		assertThat(MLBRDocLineIBSCBS.getOfDetails(details)).hasSize(1);
+	}
+
+	// -------------------------------------------------------------------------
+	// resolveProduct — two-strategy inbound product resolution (cProd then cEAN)
+	// -------------------------------------------------------------------------
+
+	@Test
+	void resolveProduct_whenCProdMatchesMProductPO_returnsBPLinkedProduct() throws Exception {
+		int bpId = firstActiveBPId();
+		MProduct cProdProduct = NFeTestFixtures.seedProductWithUPC(Env.getCtx(), getTrxName(), "UPC-NOT-USED");
+		NFeTestFixtures.seedProductPOLink(Env.getCtx(), getTrxName(), bpId, cProdProduct.get_ID(), "ACME-123");
+		// A different product with the EAN we'll pass, to prove cEAN is NOT consulted when cProd hits.
+		MProduct eanProduct = NFeTestFixtures.seedProductWithUPC(Env.getCtx(), getTrxName(), "7891234567890");
+
+		MProduct resolved = NFeXMLImporter.resolveProduct(
+				Env.getCtx(), bpId, "ACME-123", "7891234567890", getTrxName());
+
+		assertThat(resolved).isNotNull();
+		assertThat(resolved.get_ID()).isEqualTo(cProdProduct.get_ID());
+		assertThat(resolved.get_ID()).isNotEqualTo(eanProduct.get_ID());
+	}
+
+	@Test
+	void resolveProduct_whenCProdMissesButCEANMatchesUPC_returnsUPCLinkedProduct() throws Exception {
+		int bpId = firstActiveBPId();
+		MProduct eanProduct = NFeTestFixtures.seedProductWithUPC(Env.getCtx(), getTrxName(), "7891234567890");
+
+		MProduct resolved = NFeXMLImporter.resolveProduct(
+				Env.getCtx(), bpId, "UNKNOWN-CPROD", "7891234567890", getTrxName());
+
+		assertThat(resolved).isNotNull();
+		assertThat(resolved.get_ID()).isEqualTo(eanProduct.get_ID());
+	}
+
+	@Test
+	void resolveProduct_whenBothMiss_returnsNull() throws Exception {
+		int bpId = firstActiveBPId();
+
+		MProduct resolved = NFeXMLImporter.resolveProduct(
+				Env.getCtx(), bpId, "NONE-CPROD", "NONE-EAN", getTrxName());
+
+		assertThat(resolved).isNull();
+	}
+
+	@Test
+	void resolveProduct_whenCEANIsSEMGTINSentinel_skipsCEANLookup() throws Exception {
+		int bpId = firstActiveBPId();
+		// Seed a product whose UPC literally equals the SEFAZ "no-barcode" sentinel.
+		// The guard must skip cEAN lookup so this product is NEVER wrong-matched.
+		NFeTestFixtures.seedProductWithUPC(Env.getCtx(), getTrxName(), "SEM GTIN");
+
+		MProduct resolved = NFeXMLImporter.resolveProduct(
+				Env.getCtx(), bpId, "UNKNOWN-CPROD", "SEM GTIN", getTrxName());
+
+		assertThat(resolved).isNull();
+	}
+
+	@Test
+	void resolveProduct_whenCProdIsBlank_skipsCProdLookupAndFallsThroughToCEAN() throws Exception {
+		int bpId = firstActiveBPId();
+		MProduct eanProduct = NFeTestFixtures.seedProductWithUPC(Env.getCtx(), getTrxName(), "7891234567890");
+
+		MProduct resolved = NFeXMLImporter.resolveProduct(
+				Env.getCtx(), bpId, "   ", "7891234567890", getTrxName());
+
+		assertThat(resolved).isNotNull();
+		assertThat(resolved.get_ID()).isEqualTo(eanProduct.get_ID());
+	}
+
+	@Test
+	void resolveProduct_whenBPartnerIdIsZero_skipsCProdLookupAndFallsThroughToCEAN() throws Exception {
+		MProduct eanProduct = NFeTestFixtures.seedProductWithUPC(Env.getCtx(), getTrxName(), "7891234567890");
+
+		MProduct resolved = NFeXMLImporter.resolveProduct(
+				Env.getCtx(), 0, "ACME-123", "7891234567890", getTrxName());
+
+		assertThat(resolved).isNotNull();
+		assertThat(resolved.get_ID()).isEqualTo(eanProduct.get_ID());
+	}
+
+	private int firstActiveBPId() {
+		return new Query(Env.getCtx(), MBPartner.Table_Name,
+				"AD_Client_ID=? AND IsActive='Y' AND IsSummary='N'", getTrxName())
+				.setParameters(Env.getAD_Client_ID(Env.getCtx()))
+				.setOrderBy("C_BPartner_ID").firstId();
 	}
 
 	/** Parse a &lt;det&gt; XML fragment and return its element for parser input.

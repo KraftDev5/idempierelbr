@@ -1425,6 +1425,47 @@ public final class NFeXMLImporter {
 		return query.first();
 	}
 
+	/**
+	 * Two-strategy product resolution for inbound NF-e lines:
+	 * <ol>
+	 *   <li>cProd → {@code MProductPO.VendorProductNo} filtered by the resolved BP</li>
+	 *   <li>cEAN → {@code M_Product.UPC} (any BP; UPC is universal)</li>
+	 * </ol>
+	 * Callers requiring fail-loud semantics (e.g. batch importer) null-check
+	 * and throw with both identifiers in the message.
+	 *
+	 * @return the resolved {@link MProduct}, or {@code null} if both strategies miss.
+	 */
+	public static MProduct resolveProduct(Properties ctx, int C_BPartner_ID,
+			String cProd, String cEAN, String trxName) {
+		// 1. cProd via MProductPO for the resolved BP
+		if (cProd != null && !cProd.trim().isEmpty() && C_BPartner_ID > 0) {
+			MProductPO ppo = getMProductPO(C_BPartner_ID, cProd, trxName);
+			if (ppo != null)
+				return new MProduct(ctx, ppo.getM_Product_ID(), trxName);
+		}
+		// 2. Fallback: cEAN via M_Product.UPC. SEFAZ emitters send a "SEM..."
+		// sentinel (typically "SEM GTIN") when the product has no barcode; skip
+		// any value starting with "SEM" to avoid wrong-matching an M_Product
+		// whose UPC field happens to hold that sentinel string.
+		if (cEAN != null) {
+			String trimmed = cEAN.trim();
+			if (!trimmed.isEmpty() && !trimmed.toUpperCase().startsWith("SEM")) {
+				// Filter by AD_Client_ID to avoid cross-tenant reads (iDempiere's
+				// checkCrossTenant blocks reads from another client's data).
+				// AD_Client_ID=0 (System) is included per the standard iDempiere
+				// pattern for shared reference data.
+				int pid = new Query(ctx, MProduct.Table_Name,
+						"UPC=? AND AD_Client_ID IN (0, ?)", trxName)
+						.setParameters(trimmed, Env.getAD_Client_ID(ctx))
+						.firstId();
+				if (pid > 0)
+					return new MProduct(ctx, pid, trxName);
+			}
+		}
+		return null;
+	}
+
 	public static Object[] getTaxes(Properties ctx, MLBRNotaFiscalLine ol, String trxName) {
 
 		//
@@ -1803,6 +1844,7 @@ public final class NFeXMLImporter {
 		
 		String xmlLineNo;
 		String xmlValue;
+		String xmlcEAN;
 		String xmlName;
 		String xmlUOM;
 		String xmlQty;
@@ -1864,6 +1906,16 @@ public final class NFeXMLImporter {
 
 		public void setXmlValue(String xmlValue) {
 			this.xmlValue = xmlValue;
+		}
+
+
+		public String getXmlcEAN() {
+			return xmlcEAN;
+		}
+
+
+		public void setXmlcEAN(String xmlcEAN) {
+			this.xmlcEAN = xmlcEAN;
 		}
 
 

@@ -9,8 +9,12 @@ import org.compiere.model.MBPartnerLocation;
 import org.compiere.model.MCity;
 import org.compiere.model.MDocType;
 import org.compiere.model.MLocation;
+import org.compiere.model.MProduct;
+import org.compiere.model.MProductCategory;
+import org.compiere.model.MProductPO;
 import org.compiere.model.MRegion;
 import org.compiere.model.MTax;
+import org.compiere.model.MTaxCategory;
 import org.compiere.model.MUOM;
 import org.compiere.model.Query;
 import org.compiere.util.Env;
@@ -173,5 +177,55 @@ public final class NFeTestFixtures {
 
 	private static int existingId(Properties ctx, String tableName, String trxName) {
 		return new Query(ctx, tableName, "Value=?", trxName).setParameters(TEST_CODE).firstId();
+	}
+
+	/**
+	 * Seed a minimal {@link MProduct} with the given UPC.
+	 * All other NOT NULL columns get the first available reference row from GW.
+	 * Rolled back with the test transaction.
+	 */
+	public static MProduct seedProductWithUPC(Properties ctx, String trxName, String upc) {
+		int adClientId = Env.getAD_Client_ID(ctx);
+		int uomId = MUOM.getDefault_UOM_ID(ctx);
+		if (uomId <= 0) // Garden World without a default UOM configured — pick any active
+			uomId = new Query(ctx, MUOM.Table_Name, "IsActive='Y'", trxName)
+					.setOrderBy("C_UOM_ID").firstId();
+		int categoryId = new Query(ctx, MProductCategory.Table_Name,
+				"AD_Client_ID=? AND IsActive='Y'", trxName)
+				.setParameters(adClientId).setOrderBy("M_Product_Category_ID").firstId();
+		int taxCategoryId = new Query(ctx, MTaxCategory.Table_Name,
+				"AD_Client_ID=? AND IsActive='Y'", trxName)
+				.setParameters(adClientId).setOrderBy("C_TaxCategory_ID").firstId();
+
+		MProduct p = new MProduct(ctx, 0, trxName);
+		p.setAD_Org_ID(Env.getAD_Org_ID(ctx));
+		p.setName("Test product UPC=" + upc);
+		p.setValue("TEST-" + System.nanoTime());
+		p.setUPC(upc);
+		p.setProductType(MProduct.PRODUCTTYPE_Item);
+		p.setC_UOM_ID(uomId);
+		p.setM_Product_Category_ID(categoryId);
+		p.setC_TaxCategory_ID(taxCategoryId);
+		p.setIsStocked(false);
+		p.setWeight(BigDecimal.ONE);
+		p.saveEx();
+		return p;
+	}
+
+	/**
+	 * Seed an {@link MProductPO} row linking the given BP↔product with the given
+	 * {@code VendorProductNo}, so {@code NFeXMLImporter.getMProductPO} can resolve
+	 * cProd → this product.
+	 * Rolled back with the test transaction.
+	 */
+	public static void seedProductPOLink(Properties ctx, String trxName,
+			int cbpId, int productId, String vendorNo) {
+		MProductPO ppo = new MProductPO(ctx, 0, trxName);
+		ppo.setAD_Org_ID(Env.getAD_Org_ID(ctx));
+		ppo.setC_BPartner_ID(cbpId);
+		ppo.setM_Product_ID(productId);
+		ppo.setVendorProductNo(vendorNo);
+		ppo.setIsCurrentVendor(true);
+		ppo.saveEx();
 	}
 }
